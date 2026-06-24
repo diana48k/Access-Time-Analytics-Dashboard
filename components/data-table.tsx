@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { statusTone } from "@/lib/analytics";
 import type { WorkRecord } from "@/lib/types";
@@ -17,7 +17,12 @@ export function DataTable({ records }: { records: WorkRecord[] }) {
     return ascending ? result : -result;
   }), [records, sortKey, ascending]);
   const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-  const visible = sorted.slice((Math.min(page, pages) - 1) * PAGE_SIZE, Math.min(page, pages) * PAGE_SIZE);
+  const currentPage = Math.min(page, pages);
+  const visible = sorted.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [records]);
 
   function sort(key: SortKey) {
     if (key === sortKey) setAscending((value) => !value);
@@ -37,7 +42,23 @@ export function DataTable({ records }: { records: WorkRecord[] }) {
           <td><span className={`status-badge ${statusTone(record.status)}`}>{record.status}</span></td><td>{record.refNo}</td>
           <td>{record.machines}</td><td>{record.doors}</td><td>{record.product}</td><td>{record.division}</td><td>{record.technician}</td><td>{record.area}</td>
         </tr>)}</tbody></table></div>
-      <div className="pagination"><span>หน้า {Math.min(page, pages)} จาก {pages}</span><button disabled={page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft size={16} /></button><button disabled={page >= pages} onClick={() => setPage((value) => value + 1)}><ChevronRight size={16} /></button></div>
+      <div className="mobile-record-list">
+        {visible.map((record) => (
+          <article className="mobile-record-card" key={record.id}>
+            <div className="mobile-record-head">
+              <div><strong>{record.customer}</strong><span>{record.dateLabel} · {record.refNo}</span></div>
+              <span className={`status-badge ${statusTone(record.status)}`}>{record.status}</span>
+            </div>
+            <dl>
+              <div><dt>ช่าง</dt><dd>{record.technician}</dd></div>
+              <div><dt>พื้นที่</dt><dd>{record.area}</dd></div>
+              <div><dt>สินค้า</dt><dd>{record.product}</dd></div>
+              <div><dt>อุปกรณ์</dt><dd>{record.machines} เครื่อง / {record.doors} ประตู</dd></div>
+            </dl>
+          </article>
+        ))}
+      </div>
+      <div className="pagination"><span>หน้า {currentPage} จาก {pages}</span><button disabled={page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft size={16} /></button><button disabled={page >= pages} onClick={() => setPage((value) => value + 1)}><ChevronRight size={16} /></button></div>
     </section>
   );
 }
