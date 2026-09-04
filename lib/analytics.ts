@@ -102,3 +102,147 @@ export function repeatedRefNos(records: WorkRecord[], limit = 8) {
   return [...counts.entries()].filter(([, value]) => value > 1)
     .map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value).slice(0, limit);
 }
+
+export const THAI_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+
+export function isInstalled(record: WorkRecord) {
+  return record.status.toUpperCase().includes("INSTALL");
+}
+
+export function availableYears(records: WorkRecord[]) {
+  const years = new Set(records.flatMap((record) => record.date ? [new Date(record.date).getFullYear()] : []));
+  return [...years].sort((a, b) => b - a);
+}
+
+function recordsForYear(records: WorkRecord[], year: number) {
+  return records.filter((record) => record.date && new Date(record.date).getFullYear() === year);
+}
+
+function emptyMonths(year: number) {
+  return THAI_MONTHS.map((month, index) => ({
+    month,
+    monthIndex: index,
+    monthKey: `${year}-${String(index + 1).padStart(2, "0")}`,
+  }));
+}
+
+export function monthlyDivisionComparison(records: WorkRecord[], year: number, solutionType?: WorkRecord["solutionType"]) {
+  const months = emptyMonths(year).map((month) => ({ ...month, TA: 0, TS: 0, ไม่ระบุ: 0 }));
+  recordsForYear(records, year).filter(isInstalled).forEach((record) => {
+    if (solutionType && record.solutionType !== solutionType) return;
+    const month = months[new Date(record.date).getMonth()];
+    month[record.divisionGroup] += 1;
+  });
+  return months;
+}
+
+export function monthlyCustomerCohorts(records: WorkRecord[], allRecords: WorkRecord[], year: number) {
+  const completedHistory = allRecords.filter((record) => isInstalled(record) && record.date);
+  const firstRecordByCustomer = new Map<string, WorkRecord>();
+  completedHistory.forEach((record) => {
+    const current = firstRecordByCustomer.get(record.customerId);
+    if (!current || record.date < current.date) firstRecordByCustomer.set(record.customerId, record);
+  });
+
+  const customersByMonth = emptyMonths(year).map(() => new Map<string, WorkRecord>());
+  recordsForYear(records, year).filter(isInstalled).forEach((record) => {
+    customersByMonth[new Date(record.date).getMonth()].set(record.customerId, record);
+  });
+
+  return emptyMonths(year).map((month, index) => {
+    let newCustomers = 0;
+    let returningCustomers = 0;
+    customersByMonth[index].forEach((record, customerId) => {
+      const firstRecord = firstRecordByCustomer.get(customerId);
+      const isKnownOld = firstRecord?.customerType.toLowerCase().includes("เก่า");
+      const firstMonthKey = firstRecord?.date.slice(0, 7);
+      if (!isKnownOld && firstMonthKey === month.monthKey) newCustomers += 1;
+      else returningCustomers += 1;
+    });
+    return { ...month, ลูกค้าใหม่: newCustomers, ลูกค้าเก่า: returningCustomers };
+  });
+}
+
+export type ProvinceMetric = {
+  province: string;
+  region: WorkRecord["region"];
+  customers: number;
+  jobs: number;
+  records: WorkRecord[];
+};
+
+export function provinceDistribution(records: WorkRecord[], year: number) {
+  const values = new Map<string, { region: WorkRecord["region"]; customers: Set<string>; records: WorkRecord[] }>();
+  recordsForYear(records, year).filter(isInstalled).forEach((record) => {
+    const value = values.get(record.province) || { region: record.region, customers: new Set<string>(), records: [] };
+    value.customers.add(record.customerId);
+    value.records.push(record);
+    values.set(record.province, value);
+  });
+  return [...values.entries()].map(([province, value]): ProvinceMetric => ({
+    province,
+    region: value.region,
+    customers: value.customers.size,
+    jobs: value.records.length,
+    records: value.records,
+  })).sort((a, b) => b.customers - a.customers || b.jobs - a.jobs || a.province.localeCompare(b.province, "th"));
+}
+
+export function regionDistribution(records: WorkRecord[], year: number) {
+  const provinces = provinceDistribution(records, year);
+  const values = new Map<string, { customers: Set<string>; jobs: number }>();
+  provinces.forEach((province) => {
+    const value = values.get(province.region) || { customers: new Set<string>(), jobs: 0 };
+    province.records.forEach((record) => value.customers.add(record.customerId));
+    value.jobs += province.jobs;
+    values.set(province.region, value);
+  });
+  return [...values.entries()].map(([region, value]) => ({ region, customers: value.customers.size, jobs: value.jobs }))
+    .sort((a, b) => b.customers - a.customers || a.region.localeCompare(b.region, "th"));
+}
+
+export type ProductKind = "scanner" | "bigProduct";
+
+function modelsFor(record: WorkRecord, kind: ProductKind) {
+  return kind === "scanner" ? record.scannerModels : record.bigProductModels;
+}
+
+function productUnits(record: WorkRecord, kind: ProductKind) {
+  if (kind === "scanner") return Math.max(0, record.machines);
+  return Math.max(1, record.doors);
+}
+
+export function productAnalytics(records: WorkRecord[], year: number, kind: ProductKind) {
+  const installed = recordsForYear(records, year).filter((record) => isInstalled(record) && modelsFor(record, kind).length > 0);
+  const months = emptyMonths(year).map((month) => ({ ...month, units: 0, jobs: 0 }));
+  const modelJobs = new Map<string, number>();
+  const monthlyModelJobs = emptyMonths(year).map(() => new Map<string, number>());
+
+  installed.forEach((record) => {
+    const monthIndex = new Date(record.date).getMonth();
+    months[monthIndex].units += productUnits(record, kind);
+    months[monthIndex].jobs += 1;
+    modelsFor(record, kind).forEach((model) => {
+      modelJobs.set(model, (modelJobs.get(model) || 0) + 1);
+      const values = monthlyModelJobs[monthIndex];
+      values.set(model, (values.get(model) || 0) + 1);
+    });
+  });
+
+  const sortModels = ([nameA, valueA]: [string, number], [nameB, valueB]: [string, number]) =>
+    valueB - valueA || nameA.localeCompare(nameB, "th", { sensitivity: "base" });
+  const modelBreakdown = [...modelJobs.entries()].sort(sortModels).map(([name, value]) => ({ name, value }));
+  const topByMonth = monthlyModelJobs.map((values, index) => ({
+    ...months[index],
+    models: [...values.entries()].sort(sortModels).slice(0, 3).map(([name, value], rank) => ({ name, value, rank: rank + 1 })),
+  }));
+
+  return {
+    totalUnits: months.reduce((sum, month) => sum + month.units, 0),
+    totalJobs: installed.length,
+    modelCount: modelJobs.size,
+    months,
+    modelBreakdown,
+    topByMonth,
+  };
+}

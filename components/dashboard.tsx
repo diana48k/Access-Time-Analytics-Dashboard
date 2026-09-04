@@ -7,20 +7,23 @@ import { Charts } from "@/components/charts";
 import { DataTable } from "@/components/data-table";
 import { FilterBar, type Filters, type SavedView } from "@/components/filter-bar";
 import { Header } from "@/components/header";
+import { InstallationAnalytics } from "@/components/installation-analytics";
 import { AlertsView, SettingsView, SourceView, TeamView } from "@/components/menu-views";
 import { OperationalInsights } from "@/components/operational-insights";
+import { ProductAnalyticsView } from "@/components/product-analytics";
 import { Sidebar, type ViewId } from "@/components/sidebar";
 import { SummaryCards, type SummaryDrilldown } from "@/components/summary-cards";
 import { useDashboardData } from "@/hooks/use-dashboard-data";
-import { matchesQualityFilter, type QualityFilter } from "@/lib/analytics";
+import { availableYears, matchesQualityFilter, type QualityFilter } from "@/lib/analytics";
 import type { WorkRecord } from "@/lib/types";
 
-const emptyFilters: Filters = { search: "", status: "", technician: "", from: "", to: "", quality: "" };
+const currentYear = new Date().getFullYear();
+const emptyFilters: Filters = { search: "", status: "", technician: "", year: String(currentYear), from: "", to: "", quality: "" };
 const emptyRecords: never[] = [];
 const savedViewsKey = "access-time-saved-views";
-const validViews: ViewId[] = ["overview", "analytics", "records", "team", "source", "alerts", "settings"];
+const validViews: ViewId[] = ["overview", "analytics", "scanner-products", "big-products", "records", "team", "source", "alerts", "settings"];
 const validQuality: QualityFilter[] = ["", "missingRef", "unassigned", "missingArea", "missingProduct", "zeroAssets", "hasNote"];
-const filterKeys: (keyof Filters)[] = ["search", "status", "technician", "from", "to", "quality"];
+const filterKeys: (keyof Filters)[] = ["search", "status", "technician", "year", "from", "to", "quality"];
 const exportColumns: { key: keyof WorkRecord; label: string }[] = [
   { key: "dateLabel", label: "วันที่" },
   { key: "customer", label: "ลูกค้า" },
@@ -32,14 +35,20 @@ const exportColumns: { key: keyof WorkRecord; label: string }[] = [
   { key: "bigProduct", label: "Big Product" },
   { key: "product", label: "สินค้า" },
   { key: "division", label: "Division" },
+  { key: "divisionGroup", label: "กลุ่ม TA/TS" },
+  { key: "solutionType", label: "ประเภทงาน" },
   { key: "technician", label: "ช่างหลัก" },
   { key: "area", label: "พื้นที่" },
+  { key: "province", label: "จังหวัด" },
+  { key: "region", label: "ภาค" },
   { key: "note", label: "หมายเหตุ" },
 ];
 
 const viewInfo: Record<ViewId, { title: string; subtitle: string }> = {
   overview: { title: "ภาพรวม", subtitle: "สรุปสถานการณ์งานติดตั้ง บริการ และรายการล่าสุด" },
   analytics: { title: "วิเคราะห์งาน", subtitle: "วิเคราะห์คุณภาพข้อมูล ภาระงาน ทีม ลูกค้า พื้นที่ และแนวโน้ม" },
+  "scanner-products": { title: "Scanner Products", subtitle: "จำนวนเครื่อง รุ่นที่ติดตั้ง และรุ่นยอดนิยมรายเดือน" },
+  "big-products": { title: "Big Products", subtitle: "จำนวน Big Product รายเดือนและรายละเอียดตามรุ่น" },
   records: { title: "รายการทั้งหมด", subtitle: "ค้นหา กรอง เรียงลำดับ และตรวจสอบข้อมูลจาก Google Sheets" },
   team: { title: "ทีมช่าง", subtitle: "ตรวจสอบและเปรียบเทียบภาระงานของผู้รับผิดชอบแต่ละคน" },
   source: { title: "แหล่งข้อมูล", subtitle: "สถานะการเชื่อมต่อและความสมบูรณ์ของข้อมูล Google Sheets" },
@@ -53,6 +62,7 @@ function filtersFromParams(params: URLSearchParams): Filters {
     search: params.get("search") || "",
     status: params.get("status") || "",
     technician: params.get("technician") || "",
+    year: params.get("year") || String(currentYear),
     from: params.get("from") || "",
     to: params.get("to") || "",
     quality: validQuality.includes(quality as QualityFilter) ? quality as QualityFilter : "",
@@ -78,7 +88,8 @@ function parseSavedViews(value: string | null): SavedView[] {
   try {
     const parsed = JSON.parse(value) as SavedView[];
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item) => item.id && item.name && item.filters && validViews.includes(item.view as ViewId)).slice(0, 12);
+    return parsed.filter((item) => item.id && item.name && item.filters && validViews.includes(item.view as ViewId))
+      .map((item) => ({ ...item, filters: { ...emptyFilters, ...item.filters } })).slice(0, 12);
   } catch {
     return [];
   }
@@ -177,13 +188,16 @@ export function Dashboard() {
 
   const statuses = useMemo(() => [...new Set(records.map((item) => item.status))].sort(), [records]);
   const technicians = useMemo(() => [...new Set(records.map((item) => item.technician))].sort(), [records]);
+  const years = useMemo(() => [...new Set([currentYear, ...availableYears(records)])].sort((a, b) => b - a), [records]);
+  const selectedYear = Number(filters.year) || currentYear;
   const baseFiltered = useMemo(() => records.filter((record) => {
-    const searchable = `${record.customer} ${record.refNo} ${record.status} ${record.product} ${record.area} ${record.technician} ${record.division} ${record.note}`.toLowerCase();
+    const searchable = `${record.customer} ${record.refNo} ${record.status} ${record.product} ${record.area} ${record.province} ${record.region} ${record.technician} ${record.division} ${record.divisionGroup} ${record.solutionType} ${record.note}`.toLowerCase();
+    const inYear = !filters.year || !record.date || new Date(record.date).getFullYear() === Number(filters.year);
     const afterStart = !filters.from || !record.date || record.date.slice(0, 10) >= filters.from;
     const beforeEnd = !filters.to || !record.date || record.date.slice(0, 10) <= filters.to;
     return (!deferredSearch || searchable.includes(deferredSearch)) && (!filters.status || record.status === filters.status) &&
-      (!filters.technician || record.technician === filters.technician) && afterStart && beforeEnd;
-  }), [records, deferredSearch, filters.status, filters.technician, filters.from, filters.to]);
+      (!filters.technician || record.technician === filters.technician) && inYear && afterStart && beforeEnd;
+  }), [records, deferredSearch, filters.status, filters.technician, filters.year, filters.from, filters.to]);
   const filtered = useMemo(
     () => baseFiltered.filter((record) => matchesQualityFilter(record, filters.quality)),
     [baseFiltered, filters.quality],
@@ -238,7 +252,7 @@ export function Dashboard() {
     if (range) applyDashboardState({ ...filters, ...range, quality: "" }, "records", true);
   }
 
-  const filterBar = <FilterBar filters={filters} statuses={statuses} technicians={technicians}
+  const filterBar = <FilterBar filters={filters} statuses={statuses} technicians={technicians} years={years}
     savedViews={savedViews} recordCount={filtered.length}
     onChange={updateFilter}
     onClear={() => applyDashboardState(emptyFilters, activeView)}
@@ -261,11 +275,17 @@ export function Dashboard() {
   }
 
   function renderView() {
-    if (activeView === "overview") return <>{summaryCards()}{filterBar}{charts()}<AlertsAndLatest records={filtered} /></>;
+    if (activeView === "overview") return <>{summaryCards()}{filterBar}{charts()}<InstallationAnalytics records={filtered} allRecords={records} year={selectedYear}
+      onMonth={handleMonthDrilldown}
+      onProvince={(province) => applyDashboardState({ ...filters, search: province, status: "", quality: "" }, "records", true)} /><AlertsAndLatest records={filtered} /></>;
     if (activeView === "analytics") return <>{summaryCards()}{filterBar}<OperationalInsights records={baseFiltered} activeQuality={filters.quality}
       onQuality={(quality) => applyDashboardState({ ...filters, quality })}
       onTechnician={(technician) => applyDashboardState({ ...filters, technician, quality: "" }, "team", true)}
       onSearch={(search) => applyDashboardState({ ...filters, search, quality: "" }, "records", true)} />{charts()}</>;
+    if (activeView === "scanner-products") return <>{filterBar}<ProductAnalyticsView records={filtered} year={selectedYear} kind="scanner"
+      onMonth={handleMonthDrilldown} onModel={(model) => applyDashboardState({ ...filters, search: model, status: "", quality: "" }, "records", true)} /></>;
+    if (activeView === "big-products") return <>{filterBar}<ProductAnalyticsView records={filtered} year={selectedYear} kind="bigProduct"
+      onMonth={handleMonthDrilldown} onModel={(model) => applyDashboardState({ ...filters, search: model, status: "", quality: "" }, "records", true)} /></>;
     if (activeView === "records") return <>{filterBar}<DataTable records={filtered} /></>;
     if (activeView === "team") return <>{filterBar}<TeamView records={baseFiltered} onTechnician={(technician) => applyDashboardState({ ...filters, technician })} />{filters.technician ? <DataTable records={filtered} /> : null}</>;
     if (activeView === "source") return <SourceView records={records} source={data?.source} fetchedAt={data?.fetchedAt} />;

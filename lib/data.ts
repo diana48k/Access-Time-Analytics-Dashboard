@@ -1,5 +1,6 @@
 import { parse } from "csv-parse/sync";
-import type { WorkRecord } from "@/lib/types";
+import { inferProvince } from "@/lib/thailand";
+import type { DivisionGroup, SolutionType, WorkRecord } from "@/lib/types";
 
 const DEFAULT_SHEET_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vTmPpesk0sKIK5W8yIDFATdYLc35p_AfgX4rnoiN4WA_w7owxPWYWTY-tsra8CbT8qausvfumrhgR8H/pub?gid=1876663213&single=true&output=csv";
@@ -49,6 +50,31 @@ function number(value: string) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function normalizeCustomerId(value: string) {
+  return value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function splitModels(value: string) {
+  if (!value || value === "-") return [];
+  return [...new Set(value.split(/[,;/\n]+/).map((item) => item.trim()).filter((item) => item && item !== "-"))];
+}
+
+function normalizeDivision(value: string): DivisionGroup {
+  const normalized = value.trim().toUpperCase();
+  if (normalized.startsWith("TA")) return "TA";
+  if (normalized.startsWith("TS")) return "TS";
+  return "ไม่ระบุ";
+}
+
+const accessProductWords = ["barrier", "turnstile", "controller", "reader", "door", "inbio", "soyal", "lpr", "vr10", "power supply"];
+
+function inferSolutionType(product: string, bigProduct: string, machines: number, doors: number): SolutionType {
+  const normalizedProduct = product.toLowerCase();
+  if ((bigProduct && bigProduct !== "-") || doors > 0 || accessProductWords.some((word) => normalizedProduct.includes(word))) return "Access";
+  if ((product && product !== "-") || machines > 0) return "Time Attendance";
+  return "ไม่ระบุ";
+}
+
 export async function getSheetRecords(): Promise<{ records: WorkRecord[]; source: string }> {
   const source = process.env.GOOGLE_SHEET_CSV_URL || DEFAULT_SHEET_URL;
   const response = await fetch(source, {
@@ -77,22 +103,36 @@ export async function getSheetRecords(): Promise<{ records: WorkRecord[]; source
     const date = parseDate(rawDate);
     const refNo = findValue(row, aliases.refNo);
     const customer = findValue(row, aliases.customer);
+    const area = findValue(row, aliases.area) || "-";
+    const division = findValue(row, aliases.division) || "-";
+    const product = findValue(row, aliases.product) || "-";
+    const bigProduct = findValue(row, aliases.bigProduct) || "-";
+    const machines = number(findValue(row, aliases.machines));
+    const doors = number(findValue(row, aliases.doors));
+    const province = inferProvince(area);
 
     return {
       id: `${date || rawDate}-${refNo || customer}-${index}`,
       date,
       dateLabel: rawDate || "-",
+      customerId: normalizeCustomerId(customer) || `unknown-${index}`,
       customer: customer || "ไม่ระบุลูกค้า",
       status: findValue(row, aliases.status) || "ไม่ระบุ",
       refNo: refNo || "-",
-      machines: number(findValue(row, aliases.machines)),
-      doors: number(findValue(row, aliases.doors)),
+      machines,
+      doors,
       customerType: findValue(row, aliases.customerType) || "-",
-      bigProduct: findValue(row, aliases.bigProduct) || "-",
-      product: findValue(row, aliases.product) || "-",
-      division: findValue(row, aliases.division) || "-",
+      bigProduct,
+      product,
+      division,
       technician: findValue(row, aliases.technician) || "ยังไม่ระบุ",
-      area: findValue(row, aliases.area) || "-",
+      area,
+      province: province?.name || "ไม่ระบุ",
+      region: province?.region || "ไม่ระบุ",
+      divisionGroup: normalizeDivision(division),
+      solutionType: inferSolutionType(product, bigProduct, machines, doors),
+      scannerModels: splitModels(product),
+      bigProductModels: splitModels(bigProduct),
       note: findValue(row, aliases.note),
     };
   });
