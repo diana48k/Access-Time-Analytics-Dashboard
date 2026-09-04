@@ -246,3 +246,56 @@ export function productAnalytics(records: WorkRecord[], year: number, kind: Prod
     topByMonth,
   };
 }
+
+export type FeedbackCategory = "เอกสาร/เวิร์คไม่พร้อม" | "ข้อมูลหน้างานไม่ครบ" | "เลื่อนนัด/หน้างานไม่พร้อม" | "ยกเลิกงาน" | "อุปกรณ์/สินค้า" | "การประสานงาน" | "อื่นๆ";
+
+const feedbackRules: { name: Exclude<FeedbackCategory, "อื่นๆ">; words: string[] }[] = [
+  { name: "ยกเลิกงาน", words: ["ยกเลิก", "cancel"] },
+  { name: "เลื่อนนัด/หน้างานไม่พร้อม", words: ["เลื่อน", "ยังไม่พร้อม", "ไม่พร้อม", "ยังไม่เฟิร์ม", "ไม่เฟิร์ม", "นัดใหม่", "เปลี่ยนแผน"] },
+  { name: "เอกสาร/เวิร์คไม่พร้อม", words: ["ส่งเวิค", "ส่งเวิร์ค", "ไม่ส่งเวิค", "ไม่ส่งเวิร์ค", "เวิคช้า", "เวิร์คช้า", "เอกสาร", " po ", "po ", " po", "ใบงาน"] },
+  { name: "ข้อมูลหน้างานไม่ครบ", words: ["รูปหน้างาน", "แผนที่", "ข้อมูลแผนที่", "location", " map ", "map ", " map", "ข้อมูลหน้างาน"] },
+  { name: "อุปกรณ์/สินค้า", words: ["อุปกรณ์", "เพิ่มของ", "สั่งของ", "ของเดิม", "เครื่องสแกน", "ประตู", "power", "ติดตั้งเอง"] },
+  { name: "การประสานงาน", words: ["คอยตาม", "ติดต่อ", "โทรหา", "ลืมส่ง", "แจ้งเซล", "เซลให้", "คอนเฟิร์ม"] },
+];
+
+export function feedbackCategories(note: string): FeedbackCategory[] {
+  const normalized = ` ${note.toLowerCase().replace(/\s+/g, " ").trim()} `;
+  const matches = feedbackRules.filter((rule) => rule.words.some((word) => normalized.includes(word))).map((rule) => rule.name);
+  return matches.length ? matches : ["อื่นๆ"];
+}
+
+export function feedbackAnalytics(records: WorkRecord[], year: number) {
+  const issues = recordsForYear(records, year).filter((record) => record.note.trim() && record.note.trim() !== "-")
+    .map((record) => ({ record, categories: feedbackCategories(record.note) }));
+  const months = emptyMonths(year).map((month) => ({ ...month, issues: 0, customers: new Set<string>() }));
+  const categoryCounts = new Map<FeedbackCategory, number>();
+  const noteCounts = new Map<string, { note: string; count: number }>();
+
+  issues.forEach(({ record, categories }) => {
+    const month = months[new Date(record.date).getMonth()];
+    month.issues += 1;
+    month.customers.add(record.customerId);
+    categories.forEach((category) => categoryCounts.set(category, (categoryCounts.get(category) || 0) + 1));
+    const noteKey = record.note.toLowerCase().replace(/\s+/g, " ").trim();
+    const note = noteCounts.get(noteKey) || { note: record.note.trim(), count: 0 };
+    note.count += 1;
+    noteCounts.set(noteKey, note);
+  });
+
+  const categoryRanking = [...categoryCounts.entries()].map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, "th"));
+  const topNotes = [...noteCounts.values()].sort((a, b) => b.count - a.count || a.note.localeCompare(b.note, "th")).slice(0, 8);
+  const monthly = months.map(({ customers, ...month }) => ({ ...month, customers: customers.size }));
+  const peakMonth = [...monthly].sort((a, b) => b.issues - a.issues || a.monthIndex - b.monthIndex)[0];
+
+  return {
+    totalIssues: issues.length,
+    affectedCustomers: new Set(issues.map(({ record }) => record.customerId)).size,
+    categoryOccurrences: categoryRanking.reduce((sum, category) => sum + category.value, 0),
+    monthly,
+    categoryRanking,
+    topNotes,
+    issues,
+    peakMonth,
+  };
+}

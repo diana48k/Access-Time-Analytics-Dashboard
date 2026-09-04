@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  feedbackAnalytics,
+  feedbackCategories,
   monthlyCustomerCohorts,
   monthlyDivisionComparison,
   productAnalytics,
@@ -85,4 +87,29 @@ test("province mapping covers 77 provinces and keeps unknown records in totals",
   ], 2026);
   assert.equal(values.reduce((sum, item) => sum + item.jobs, 0), 2);
   assert.equal(values.find((item) => item.province === "ไม่ระบุ")?.customers, 1);
+});
+
+test("feedback category detection supports multiple problems in one note", () => {
+  const categories = feedbackCategories("ส่งเวิร์คช้า ไม่มีรูปหน้างาน ต้องคอยตามเซล");
+  assert.deepEqual(categories, ["เอกสาร/เวิร์คไม่พร้อม", "ข้อมูลหน้างานไม่ครบ", "การประสานงาน"]);
+  assert.deepEqual(feedbackCategories("ลูกค้าขอคำแนะนำเพิ่มเติม"), ["อื่นๆ"]);
+});
+
+test("feedback analytics counts issue jobs once and returns all 12 months", () => {
+  const values = feedbackAnalytics([
+    record({ id: "feedback-1", note: "ยกเลิกงาน เพราะหน้างานไม่พร้อม" }),
+    record({ id: "feedback-2", customerId: "customer-b", note: "ไม่มีรูปหน้างาน" }),
+    record({ id: "feedback-3", customerId: "customer-b", date: "2026-02-10T12:00:00.000Z", note: "ไม่มีรูปหน้างาน" }),
+    record({ id: "empty-note", note: "-" }),
+    record({ id: "other-year", date: "2025-01-01T12:00:00.000Z", note: "ยกเลิกงาน" }),
+  ], 2026);
+
+  assert.equal(values.totalIssues, 3);
+  assert.equal(values.affectedCustomers, 2);
+  assert.equal(values.monthly.length, 12);
+  assert.equal(values.monthly[0].issues, 2);
+  assert.equal(values.monthly[1].issues, 1);
+  assert.equal(values.monthly[11].issues, 0);
+  assert.equal(values.topNotes[0].count, 2);
+  assert.ok(values.categoryOccurrences > values.totalIssues);
 });

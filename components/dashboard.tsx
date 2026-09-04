@@ -5,6 +5,7 @@ import { AlertTriangle, LoaderCircle } from "lucide-react";
 import { AlertsAndLatest } from "@/components/alerts";
 import { Charts } from "@/components/charts";
 import { DataTable } from "@/components/data-table";
+import { FeedbackView } from "@/components/feedback-view";
 import { FilterBar, type Filters, type SavedView } from "@/components/filter-bar";
 import { Header } from "@/components/header";
 import { InstallationAnalytics } from "@/components/installation-analytics";
@@ -21,7 +22,7 @@ const currentYear = new Date().getFullYear();
 const emptyFilters: Filters = { search: "", status: "", technician: "", year: String(currentYear), from: "", to: "", quality: "" };
 const emptyRecords: never[] = [];
 const savedViewsKey = "access-time-saved-views";
-const validViews: ViewId[] = ["overview", "analytics", "scanner-products", "big-products", "records", "team", "source", "alerts", "settings"];
+const validViews: ViewId[] = ["overview", "analytics", "scanner-products", "big-products", "feedback", "records", "team", "source", "alerts", "settings"];
 const validQuality: QualityFilter[] = ["", "missingRef", "unassigned", "missingArea", "missingProduct", "zeroAssets", "hasNote"];
 const filterKeys: (keyof Filters)[] = ["search", "status", "technician", "year", "from", "to", "quality"];
 const exportColumns: { key: keyof WorkRecord; label: string }[] = [
@@ -49,6 +50,7 @@ const viewInfo: Record<ViewId, { title: string; subtitle: string }> = {
   analytics: { title: "วิเคราะห์งาน", subtitle: "วิเคราะห์คุณภาพข้อมูล ภาระงาน ทีม ลูกค้า พื้นที่ และแนวโน้ม" },
   "scanner-products": { title: "Scanner Products", subtitle: "จำนวนเครื่อง รุ่นที่ติดตั้ง และรุ่นยอดนิยมรายเดือน" },
   "big-products": { title: "Big Products", subtitle: "จำนวน Big Product รายเดือนและรายละเอียดตามรุ่น" },
+  feedback: { title: "Feedback & หมายเหตุ", subtitle: "สรุปงานที่มีปัญหา รายละเอียดหมายเหตุ และปัญหาที่พบบ่อย" },
   records: { title: "รายการทั้งหมด", subtitle: "ค้นหา กรอง เรียงลำดับ และตรวจสอบข้อมูลจาก Google Sheets" },
   team: { title: "ทีมช่าง", subtitle: "ตรวจสอบและเปรียบเทียบภาระงานของผู้รับผิดชอบแต่ละคน" },
   source: { title: "แหล่งข้อมูล", subtitle: "สถานะการเชื่อมต่อและความสมบูรณ์ของข้อมูล Google Sheets" },
@@ -286,6 +288,8 @@ export function Dashboard() {
       onMonth={handleMonthDrilldown} onModel={(model) => applyDashboardState({ ...filters, search: model, status: "", quality: "" }, "records", true)} /></>;
     if (activeView === "big-products") return <>{filterBar}<ProductAnalyticsView records={filtered} year={selectedYear} kind="bigProduct"
       onMonth={handleMonthDrilldown} onModel={(model) => applyDashboardState({ ...filters, search: model, status: "", quality: "" }, "records", true)} /></>;
+    if (activeView === "feedback") return <>{filterBar}<FeedbackView records={filtered} year={selectedYear}
+      onOpenRecord={(record) => applyDashboardState({ ...filters, search: record.refNo !== "-" ? record.refNo : record.customer, quality: "" }, "records", true)} /></>;
     if (activeView === "records") return <>{filterBar}<DataTable records={filtered} /></>;
     if (activeView === "team") return <>{filterBar}<TeamView records={baseFiltered} onTechnician={(technician) => applyDashboardState({ ...filters, technician })} />{filters.technician ? <DataTable records={filtered} /> : null}</>;
     if (activeView === "source") return <SourceView records={records} source={data?.source} fetchedAt={data?.fetchedAt} />;

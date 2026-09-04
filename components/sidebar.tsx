@@ -1,16 +1,17 @@
 "use client";
 
 import {
-  BarChart3, Bell, Boxes, Database, LayoutDashboard, PanelLeftClose, PanelLeftOpen, ScanLine, Settings, Sheet, Users,
+  BarChart3, Bell, Boxes, Database, LayoutDashboard, MessageSquareWarning, PanelLeftClose, PanelLeftOpen, ScanLine, Settings, Sheet, Users,
 } from "lucide-react";
 
-export type ViewId = "overview" | "analytics" | "scanner-products" | "big-products" | "records" | "team" | "source" | "alerts" | "settings";
+export type ViewId = "overview" | "analytics" | "scanner-products" | "big-products" | "feedback" | "records" | "team" | "source" | "alerts" | "settings";
 
 const items: { id: ViewId; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "ภาพรวม", icon: LayoutDashboard },
   { id: "analytics", label: "วิเคราะห์งาน", icon: BarChart3 },
   { id: "scanner-products", label: "Scanner Products", icon: ScanLine },
   { id: "big-products", label: "Big Products", icon: Boxes },
+  { id: "feedback", label: "Feedback & หมายเหตุ", icon: MessageSquareWarning },
   { id: "records", label: "รายการทั้งหมด", icon: Sheet },
   { id: "team", label: "ทีมช่าง", icon: Users },
   { id: "source", label: "แหล่งข้อมูล", icon: Database },
