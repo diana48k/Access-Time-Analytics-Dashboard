@@ -114,6 +114,13 @@ export function availableYears(records: WorkRecord[]) {
   return [...years].sort((a, b) => b - a);
 }
 
+// Opens on the newest year that has data. Years after the current one (future plans)
+// are only picked when nothing earlier exists.
+export function defaultYear(records: WorkRecord[], currentYear: number) {
+  const years = availableYears(records);
+  return years.find((year) => year <= currentYear) ?? years[0] ?? currentYear;
+}
+
 function recordsForYear(records: WorkRecord[], year: number) {
   return records.filter((record) => record.date && new Date(record.date).getFullYear() === year);
 }

@@ -24,7 +24,7 @@ export function TeamView({ records, onTechnician }: { records: WorkRecord[]; onT
   </>;
 }
 
-export function SourceView({ records, source, fetchedAt }: { records: WorkRecord[]; source?: string; fetchedAt?: string }) {
+export function SourceView({ records, source, fetchedAt, stale }: { records: WorkRecord[]; source?: string; fetchedAt?: string; stale?: boolean }) {
   const quality = [
     ["ข้อมูลทั้งหมด", records.length],
     ["มี RefNo", records.filter((record) => record.refNo !== "-").length],
@@ -35,7 +35,7 @@ export function SourceView({ records, source, fetchedAt }: { records: WorkRecord
   return <>
     <PageIntro title="แหล่งข้อมูล Google Sheets" description="สถานะการเชื่อมต่อและความสมบูรณ์ของข้อมูลที่ Dashboard ใช้งาน" />
     <section className="source-grid">
-      <article className="source-card connected"><Database size={24} /><div><span>สถานะการเชื่อมต่อ</span><strong>เชื่อมต่อสำเร็จ</strong><small>Public CSV · ไม่ใช้ API Key</small></div><CheckCircle2 size={20} /></article>
+      <article className={stale ? "source-card" : "source-card connected"}><Database size={24} /><div><span>สถานะการเชื่อมต่อ</span><strong>{stale ? "รีเฟรชล่าสุดไม่สำเร็จ" : "เชื่อมต่อสำเร็จ"}</strong><small>Public CSV · ไม่ใช้ API Key</small></div>{stale ? <AlertCircle size={20} /> : <CheckCircle2 size={20} />}</article>
       <article className="source-card"><RefreshCw size={24} /><div><span>อัปเดตข้อมูลล่าสุด</span><strong>{fetchedAt ? new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeStyle: "short" }).format(new Date(fetchedAt)) : "-"}</strong><small>Auto refresh ทุก 60 วินาที</small></div></article>
       <article className="source-card source-link"><ExternalLink size={24} /><div><span>แหล่งข้อมูล</span><strong>Google Sheets Public CSV</strong><small>{source || "ใช้ URL จาก Environment Variable"}</small></div></article>
     </section>

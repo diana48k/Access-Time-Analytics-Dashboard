@@ -14,12 +14,13 @@ export function useDashboardData() {
   const load = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
     else setLoading(true);
-    setError("");
     try {
       const response = await fetch(`/api/dashboard?t=${Date.now()}`, { cache: "no-store" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Unable to fetch dashboard data");
       setData(payload);
+      // Cleared only on success, so a failing refresh does not flicker the warning away.
+      setError("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ");
     } finally {

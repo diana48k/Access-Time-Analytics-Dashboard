@@ -8,7 +8,8 @@ import type { WorkRecord } from "@/lib/types";
 const PAGE_SIZE = 20;
 type SortKey = "date" | "customer" | "status" | "machines" | "doors" | "technician";
 
-export function DataTable({ records }: { records: WorkRecord[] }) {
+// resetKey changes when the filters do. Auto refresh replaces `records` but must keep the page.
+export function DataTable({ records, resetKey = "" }: { records: WorkRecord[]; resetKey?: string }) {
   const [sortKey, setSortKey] = useState<SortKey>("date");
   const [ascending, setAscending] = useState(false);
   const [page, setPage] = useState(1);
@@ -22,7 +23,7 @@ export function DataTable({ records }: { records: WorkRecord[] }) {
 
   useEffect(() => {
     setPage(1);
-  }, [records]);
+  }, [resetKey]);
 
   function sort(key: SortKey) {
     if (key === sortKey) setAscending((value) => !value);
@@ -58,7 +59,7 @@ export function DataTable({ records }: { records: WorkRecord[] }) {
           </article>
         ))}
       </div>
-      <div className="pagination"><span>หน้า {currentPage} จาก {pages}</span><button disabled={page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft size={16} /></button><button disabled={page >= pages} onClick={() => setPage((value) => value + 1)}><ChevronRight size={16} /></button></div>
+      <div className="pagination"><span>หน้า {currentPage} จาก {pages}</span><button disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={16} /></button><button disabled={currentPage >= pages} onClick={() => setPage(currentPage + 1)}><ChevronRight size={16} /></button></div>
     </section>
   );
 }

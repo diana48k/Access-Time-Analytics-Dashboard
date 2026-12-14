@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  defaultYear,
   feedbackAnalytics,
   feedbackCategories,
   monthlyCustomerCohorts,
@@ -112,4 +113,15 @@ test("feedback analytics counts issue jobs once and returns all 12 months", () =
   assert.equal(values.monthly[11].issues, 0);
   assert.equal(values.topNotes[0].count, 2);
   assert.ok(values.categoryOccurrences > values.totalIssues);
+});
+
+test("default year follows the newest data without jumping to future plans", () => {
+  const in2025 = record({ date: "2025-06-10T12:00:00.000Z" });
+  const in2026 = record({ date: "2026-06-10T12:00:00.000Z" });
+  const planned2027 = record({ date: "2027-02-10T12:00:00.000Z" });
+  assert.equal(defaultYear([in2025, in2026, planned2027], 2026), 2026);
+  assert.equal(defaultYear([in2025, in2026], 2027), 2026);
+  assert.equal(defaultYear([planned2027], 2026), 2027);
+  assert.equal(defaultYear([record({ date: "" })], 2026), 2026);
+  assert.equal(defaultYear([], 2026), 2026);
 });

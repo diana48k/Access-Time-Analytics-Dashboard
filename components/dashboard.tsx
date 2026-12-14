@@ -15,11 +15,11 @@ import { ProductAnalyticsView } from "@/components/product-analytics";
 import { Sidebar, type ViewId } from "@/components/sidebar";
 import { SummaryCards, type SummaryDrilldown } from "@/components/summary-cards";
 import { useDashboardData } from "@/hooks/use-dashboard-data";
-import { availableYears, matchesQualityFilter, type QualityFilter } from "@/lib/analytics";
+import { availableYears, defaultYear, matchesQualityFilter, type QualityFilter } from "@/lib/analytics";
 import type { WorkRecord } from "@/lib/types";
 
 const currentYear = new Date().getFullYear();
-const emptyFilters: Filters = { search: "", status: "", technician: "", year: String(currentYear), from: "", to: "", quality: "" };
+const emptyFilters: Filters = { search: "", status: "", technician: "", year: "", from: "", to: "", quality: "" };
 const emptyRecords: never[] = [];
 const savedViewsKey = "access-time-saved-views";
 const validViews: ViewId[] = ["overview", "analytics", "scanner-products", "big-products", "feedback", "records", "team", "source", "alerts", "settings"];
@@ -64,7 +64,7 @@ function filtersFromParams(params: URLSearchParams): Filters {
     search: params.get("search") || "",
     status: params.get("status") || "",
     technician: params.get("technician") || "",
-    year: params.get("year") || String(currentYear),
+    year: params.get("year") || "",
     from: params.get("from") || "",
     to: params.get("to") || "",
     quality: validQuality.includes(quality as QualityFilter) ? quality as QualityFilter : "",
@@ -166,9 +166,13 @@ export function Dashboard() {
   }
 
   function applyDashboardState(nextFilters: Filters, nextView = activeView, scroll = false) {
-    setFilters(nextFilters);
+    // A date range only makes sense within its year, so keep that year in the URL with it.
+    const pinned = (nextFilters.from || nextFilters.to) && !nextFilters.year
+      ? { ...nextFilters, year: String(selectedYear) }
+      : nextFilters;
+    setFilters(pinned);
     setActiveView(nextView);
-    replaceUrl(nextFilters, nextView);
+    replaceUrl(pinned, nextView);
     if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -191,19 +195,21 @@ export function Dashboard() {
   const statuses = useMemo(() => [...new Set(records.map((item) => item.status))].sort(), [records]);
   const technicians = useMemo(() => [...new Set(records.map((item) => item.technician))].sort(), [records]);
   const years = useMemo(() => [...new Set([currentYear, ...availableYears(records)])].sort((a, b) => b - a), [records]);
-  const selectedYear = Number(filters.year) || currentYear;
+  const selectedYear = Number(filters.year) || defaultYear(records, currentYear);
   const baseFiltered = useMemo(() => records.filter((record) => {
     const searchable = `${record.customer} ${record.refNo} ${record.status} ${record.product} ${record.area} ${record.province} ${record.region} ${record.technician} ${record.division} ${record.divisionGroup} ${record.solutionType} ${record.note}`.toLowerCase();
-    const inYear = !filters.year || !record.date || new Date(record.date).getFullYear() === Number(filters.year);
+    const inYear = !record.date || new Date(record.date).getFullYear() === selectedYear;
     const afterStart = !filters.from || !record.date || record.date.slice(0, 10) >= filters.from;
     const beforeEnd = !filters.to || !record.date || record.date.slice(0, 10) <= filters.to;
     return (!deferredSearch || searchable.includes(deferredSearch)) && (!filters.status || record.status === filters.status) &&
       (!filters.technician || record.technician === filters.technician) && inYear && afterStart && beforeEnd;
-  }), [records, deferredSearch, filters.status, filters.technician, filters.year, filters.from, filters.to]);
+  }), [records, deferredSearch, filters.status, filters.technician, selectedYear, filters.from, filters.to]);
   const filtered = useMemo(
     () => baseFiltered.filter((record) => matchesQualityFilter(record, filters.quality)),
     [baseFiltered, filters.quality],
   );
+
+  const tableResetKey = JSON.stringify([filters, selectedYear]);
 
   function exportCsv() {
     const header = exportColumns.map((column) => csvCell(column.label)).join(",");
@@ -254,7 +260,7 @@ export function Dashboard() {
     if (range) applyDashboardState({ ...filters, ...range, quality: "" }, "records", true);
   }
 
-  const filterBar = <FilterBar filters={filters} statuses={statuses} technicians={technicians} years={years}
+  const filterBar = <FilterBar filters={{ ...filters, year: String(selectedYear) }} statuses={statuses} technicians={technicians} years={years}
     savedViews={savedViews} recordCount={filtered.length}
     onChange={updateFilter}
     onClear={() => applyDashboardState(emptyFilters, activeView)}
@@ -290,9 +296,9 @@ export function Dashboard() {
       onMonth={handleMonthDrilldown} onModel={(model) => applyDashboardState({ ...filters, search: model, status: "", quality: "" }, "records", true)} /></>;
     if (activeView === "feedback") return <>{filterBar}<FeedbackView records={filtered} year={selectedYear}
       onOpenRecord={(record) => applyDashboardState({ ...filters, search: record.refNo !== "-" ? record.refNo : record.customer, quality: "" }, "records", true)} /></>;
-    if (activeView === "records") return <>{filterBar}<DataTable records={filtered} /></>;
-    if (activeView === "team") return <>{filterBar}<TeamView records={baseFiltered} onTechnician={(technician) => applyDashboardState({ ...filters, technician })} />{filters.technician ? <DataTable records={filtered} /> : null}</>;
-    if (activeView === "source") return <SourceView records={records} source={data?.source} fetchedAt={data?.fetchedAt} />;
+    if (activeView === "records") return <>{filterBar}<DataTable records={filtered} resetKey={tableResetKey} /></>;
+    if (activeView === "team") return <>{filterBar}<TeamView records={baseFiltered} onTechnician={(technician) => applyDashboardState({ ...filters, technician })} />{filters.technician ? <DataTable records={filtered} resetKey={tableResetKey} /> : null}</>;
+    if (activeView === "source") return <SourceView records={records} source={data?.source} fetchedAt={data?.fetchedAt} stale={Boolean(error)} />;
     if (activeView === "alerts") return <AlertsView records={records} />;
     return <SettingsView source={data?.source} collapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />;
   }
@@ -304,8 +310,9 @@ export function Dashboard() {
         <Header fetchedAt={data?.fetchedAt} refreshing={refreshing} title={viewInfo[activeView].title} subtitle={viewInfo[activeView].subtitle} onRefresh={refresh} />
         <div className="page-content">
           {loading ? <div className="state-card"><LoaderCircle className="spin" /><h2>กำลังโหลดข้อมูลจาก Google Sheets</h2><p>กำลังเตรียม Dashboard ล่าสุดให้คุณ</p></div> : null}
-          {error ? <div className="state-card error"><AlertTriangle /><h2>เชื่อมต่อข้อมูลไม่สำเร็จ</h2><p>{error}</p><button className="primary-button" onClick={refresh}>ลองอีกครั้ง</button></div> : null}
-          {!loading && !error ? <>{renderView()}<footer>Source: Google Sheets Public CSV · Auto refresh ทุก {Number(process.env.NEXT_PUBLIC_REFRESH_INTERVAL || 60000) / 1000} วินาที</footer></> : null}
+          {error && !data ? <div className="state-card error"><AlertTriangle /><h2>เชื่อมต่อข้อมูลไม่สำเร็จ</h2><p>{error}</p><button className="primary-button" onClick={refresh} disabled={refreshing}>ลองอีกครั้ง</button></div> : null}
+          {error && data ? <div className="stale-banner" role="status"><AlertTriangle size={18} /><span>รีเฟรชข้อมูลไม่สำเร็จ กำลังแสดงข้อมูลชุดล่าสุดที่โหลดได้ ระบบจะลองใหม่อัตโนมัติ</span></div> : null}
+          {!loading && data ? <>{renderView()}<footer>Source: Google Sheets Public CSV · Auto refresh ทุก {Number(process.env.NEXT_PUBLIC_REFRESH_INTERVAL || 60000) / 1000} วินาที</footer></> : null}
         </div>
       </main>
     </div>
